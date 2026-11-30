@@ -7,8 +7,6 @@ window.EREditor = (function () {
   const W = 920;
   const H = 600;
   const NODE_W = 210;
-  const MAX_ENTITIES = 6;
-  const MAX_RELATIONS = 10;
 
   const E = (s) => U.esc(s);
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -57,6 +55,10 @@ window.EREditor = (function () {
 
   const SPOTS = [
     [8, 8], [63, 7], [35, 54], [7, 55], [63, 55], [35, 8],
+    [-12, 12], [80, 30], [20, 30], [50, 78], [-15, 70], [82, 68],
+    [5, 82], [40, 2], [70, 82], [15, 45], [88, 10], [55, 32],
+    [-25, 40], [45, 65], [90, 45], [30, 88], [-5, 25], [75, 15],
+    [25, 70], [95, 75], [-30, 5], [60, 42], [10, 35], [50, 20],
   ];
 
   const TONES = ['violet', 'mint', 'amber', 'pink', 'blue', 'slate'];
@@ -548,12 +550,19 @@ window.EREditor = (function () {
     } else if (n === 4) {
       pts.push([W * 0.08, H * 0.08], [W * 0.61, H * 0.08], [W * 0.08, H * 0.56], [W * 0.61, H * 0.56]);
     } else {
-      const xs = [W * 0.04, W * 0.37, W * 0.70];
-      [0, 1].forEach((row) => {
-        xs.forEach((x) => {
-          if (pts.length < n) pts.push([x, row ? H * 0.56 : H * 0.07]);
-        });
-      });
+      // 超过 6 个实体时改为自适应网格：列数随实体数增多，纵向也铺开，
+      // 避免第 7 个开始全部叠在最后两个预留点上。
+      const cols = Math.max(3, Math.ceil(Math.sqrt(n * 1.6)));
+      const rows = Math.ceil(n / cols);
+      const cw = W * 0.82 / Math.max(1, cols - 1);
+      const rh = H * 0.9 / Math.max(1, rows - 1);
+      for (let i = 0; i < n; i++) {
+        const r = Math.floor(i / cols);
+        const c = i % cols;
+        const rowN = Math.min(cols, n - r * cols);
+        const offset = (cols - rowN) * cw / 2; // 最后一行居中
+        pts.push([W * 0.08 + c * cw + offset, H * 0.06 + r * rh]);
+      }
     }
 
     begin();
@@ -570,19 +579,18 @@ window.EREditor = (function () {
 
   /* ---------- 增删改 ---------- */
   function addEntity(kind) {
-    if (el.entities.length >= MAX_ENTITIES) {
-      U.toast(`最多 ${MAX_ENTITIES} 个实体`);
-      return;
-    }
     const p = PRESETS[kind] || PRESETS.blank;
-    const spot = SPOTS[Math.min(el.entities.length, SPOTS.length - 1)];
+    // 预设点位用完后循环取点，每多一轮整体斜向错开一段，避免新实体和已有实体完全重叠；
+    // 数量多时用「自动布局」一键铺成网格
+    const cyc = Math.floor(el.entities.length / SPOTS.length);
+    const spot = SPOTS[el.entities.length % SPOTS.length];
     const id = U.uid('e');
     begin();
     el.entities.push({
       id,
       name: p.name,
-      x: spot[0],
-      y: spot[1],
+      x: clamp(spot[0] + cyc * 5, -60, 140),
+      y: clamp(spot[1] + cyc * 5, -60, 140),
       fields: p.fields.map((f) => ({ name: f.name, key: f.key })),
     });
     endNow('er-entity-add');
@@ -653,10 +661,6 @@ window.EREditor = (function () {
   function addRelation(auto) {
     if (el.entities.length < 2) {
       U.toast('至少需要 2 个实体才能建立关系');
-      return;
-    }
-    if (el.relations.length >= MAX_RELATIONS) {
-      U.toast(`最多 ${MAX_RELATIONS} 条关系`);
       return;
     }
     const fromId = sel && sel.type === 'entity' && entById(sel.id)

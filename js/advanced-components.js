@@ -291,12 +291,13 @@ window.AdvancedComponents = (function () {
     return [parts[0] || '1', parts[1] || 'N'];
   }
 
-  function erEntity(item, i, pos) {
+  function erEntity(item, i, pos, wPct) {
     const fields = Array.isArray(item.fields) ? item.fields.filter(Boolean) : [];
     const left = pos ? pos.left : Number(item.x) || 0;
     const top = pos ? pos.top : Number(item.y) || 0;
+    const wStyle = wPct ? `width:${Number(wPct).toFixed(2)}%;` : '';
     return (
-      `<div class="er-entity" data-er-entity-id="${E(item.id || ('e' + (i + 1)))}" data-er-entity-index="${i}" style="left:${Number(left).toFixed(2)}%;top:${Number(top).toFixed(2)}%">` +
+      `<div class="er-entity" data-er-entity-id="${E(item.id || ('e' + (i + 1)))}" data-er-entity-index="${i}" style="left:${Number(left).toFixed(2)}%;top:${Number(top).toFixed(2)}%;${wStyle}">` +
       `<div class="er-entity-head">` +
       `<span class="er-entity-kind">ENTITY ${String(i + 1).padStart(2, '0')}</span>` +
       `<div class="er-entity-name" data-er-edit="entities.${i}.name">${E(item.name || '未命名实体')}</div>` +
@@ -336,13 +337,13 @@ window.AdvancedComponents = (function () {
     const tops = entities.map((item) => (Number(item.y) || 0) / 100 * EDIT_H);
     const heights = entities.map(cardH);
     const minL = Math.min(...lefts);
-    const maxL = Math.max(...lefts);
-    const spanX = Math.max(1, maxL - minL);
-    // 缩放的是卡片左坐标，卡宽本身不跟着缩；可用跨度要扣掉一个卡宽和左右留白。
-    const availX = BOARD_W - PAD * 2 - CARD_W;
-    const scaleX = spanX > availX ? availX / spanX : 1;
-    const offsetX = PAD - minL * scaleX;
-    const leftPx = lefts.map((v) => v * scaleX + offsetX);
+    const maxR = Math.max(...entities.map((item, i) => lefts[i] + CARD_W));
+    const spanX = Math.max(CARD_W, maxR - minL);
+    // 实体多、跨度大时整体等比缩小（左坐标和卡宽一起缩），保持列间距不被吃掉；
+    // 少量实体时保持 26.5% 的默认卡宽。
+    const scaleAll = Math.min(1, (BOARD_W - PAD * 2) / spanX);
+    const cardW = CARD_W * scaleAll;
+    const leftPx = lefts.map((v) => (v - minL) * scaleAll + PAD);
 
     // 同一竖列上的卡片如果已被旧版收拢逻辑压到一起，按原顺序向下让位，
     // 让已保存过的旧文档也能自动恢复成不重叠的排布。
@@ -353,19 +354,21 @@ window.AdvancedComponents = (function () {
       .forEach((i) => {
         let y = topPx[i];
         placed.forEach((j) => {
-          const overlapX = leftPx[i] < leftPx[j] + CARD_W && leftPx[j] < leftPx[i] + CARD_W;
+          const overlapX = leftPx[i] < leftPx[j] + cardW && leftPx[j] < leftPx[i] + cardW;
           if (overlapX) y = Math.max(y, topPx[j] + heights[j] + GAP);
         });
         topPx[i] = y;
         placed.push(i);
       });
 
+    // 大实体数的行与行之间也要留出一行卡高的间距，否则上面的高卡会压到下一行的表头
     const minT = Math.min(...topPx);
     const maxB = Math.max(...entities.map((item, i) => topPx[i] + heights[i]));
     const boardH = Math.max(420, maxB - minT + PAD * 2);
     const offsetY = PAD - minT;
     return {
       h: boardH,
+      w: cardW / BOARD_W * 100,
       pos: entities.map((item, i) => ({
         left: leftPx[i] / BOARD_W * 100,
         top: (topPx[i] + offsetY) / boardH * 100,
@@ -393,7 +396,7 @@ window.AdvancedComponents = (function () {
           `<span class="er-end is-from" data-er-end-from="${i}">${E(fromCard)}</span>` +
           `<span class="er-end is-to" data-er-end-to="${i}">${E(toCard)}</span>`;
       }).join('') +
-      entities.map((item, i) => erEntity(item, i, layout.pos[i])).join('') +
+      entities.map((item, i) => erEntity(item, i, layout.pos[i], layout.w)).join('') +
       (entities.length ? '' : empty('还没有实体。点上方「＋ 添加实体」开始画关系。')) +
       `</div>` +
       `</div>` +
